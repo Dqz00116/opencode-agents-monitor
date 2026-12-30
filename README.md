@@ -30,7 +30,7 @@ Once a session fans out across several tasks, it becomes hard to tell what is st
 
 ### What you get
 
-- **Live progress at a glance:** distinguish `thinking`, `tool`, `retry`, `done`, and `idle` states as they change
+- **Live progress at a glance:** distinguish `thinking`, `tool`, `waiting`, `retry`, `done`, and `idle` states as they change
 - **The current tool, while it runs:** see a concise call such as `bash npm test` before it finishes
 - **Useful numbers, not noise:** context, elapsed time, model, and cost for each agent
 - **A tidy long-running session:** completed agents are sorted into the paginated `Archived (n)` section automatically
@@ -99,7 +99,7 @@ Once the `opencode-v1` dist-tag is published, `opencode-agents-monitor@opencode-
 | Click `Archived (n)` | Show or hide completed agents (persists) |
 | Click `[<]` / `[>]` | Move through archived pages |
 
-Status markers breathe while an agent is active; `!` means retrying, and `-` means idle or done.
+Status markers breathe while an agent is active. An agent that ended its turn while something it started still runs in the background counts as active too, and shows `wait` (needs OpenCode 2.4 or later). `!` means retrying, and `-` means idle or done.
 
 ### How it works
 

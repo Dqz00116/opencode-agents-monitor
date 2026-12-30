@@ -16,6 +16,7 @@ type Tracker = {
   active: (parentID: string) => SessionInfo[]
   archived: (parentID: string) => SessionInfo[]
   run: (sessionID: string) => Run | undefined
+  waiting: (sessionID: string) => boolean
   now: () => number
   breathing: () => number
   collapsed: () => boolean
@@ -81,8 +82,18 @@ function createTracker(context: Context): { tracker: Tracker; dispose: () => voi
     const [archivedPageMap, setArchivedPageMap] = createSignal<Record<string, number>>({})
     const hydrated = new Set<string>()
 
+    // A subagent that ended its turn while something it started runs on in the
+    // background is idle to the host, which resumes it with the result: it is
+    // waiting, not done. `data.job` is experimental and only there since
+    // OpenCode 2.4, so without it a waiting subagent counts as done, as before.
+    function isWaiting(sessionID: string) {
+      const jobs = context.data.job?.list?.(sessionID) ?? []
+      // The job that is this subagent itself belongs to its parent.
+      return jobs.some((job) => !(job.kind === "subagent" && job.childSessionID === sessionID))
+    }
+
     function isDone(session: SessionInfo) {
-      if (context.data.session.status(session.id) === "running") return false
+      if (context.data.session.status(session.id) === "running" || isWaiting(session.id)) return false
       if (runs()[session.id]?.end !== undefined) return true
       return now() - session.time.created >= 30_000
     }
@@ -116,14 +127,15 @@ function createTracker(context: Context): { tracker: Tracker; dispose: () => voi
     createEffect(() => {
       for (const child of context.data.session.list()) {
         if (!child.parentID) continue
-        const busy = context.data.session.status(child.id) === "running"
+        const running = context.data.session.status(child.id) === "running"
+        const busy = running || isWaiting(child.id)
         setRuns((current) => {
           const run = current[child.id]
           if (busy && (!run || run.end !== undefined)) return { ...current, [child.id]: { start: Date.now() } }
           if (!busy && run && run.end === undefined) return { ...current, [child.id]: { ...run, end: Date.now() } }
           return current
         })
-        if (!busy && context.data.session.message.list(child.id).length === 0) hydrate(child.id)
+        if (!running && context.data.session.message.list(child.id).length === 0) hydrate(child.id)
       }
     })
 
@@ -145,6 +157,7 @@ function createTracker(context: Context): { tracker: Tracker; dispose: () => voi
         run(sessionID) {
           return runs()[sessionID]
         },
+        waiting: isWaiting,
         now,
         breathing,
         collapsed() {
@@ -212,6 +225,7 @@ function Agent(props: { tracker: Tracker; session: SessionInfo }) {
       if (running()) return { label: "tool", color: theme().text.feedback.warning.base }
       return { label: "thinking", color: theme().hue.accent[200] }
     }
+    if (props.tracker.waiting(props.session.id)) return { label: "waiting", color: theme().text.feedback.warning.base }
     if (lastAssistant()?.finish) return { label: "done", color: theme().text.muted }
     return { label: "idle", color: theme().text.muted }
   })
@@ -219,6 +233,7 @@ function Agent(props: { tracker: Tracker; session: SessionInfo }) {
     const table: Record<string, string> = {
       thinking: "think",
       tool: "tool",
+      waiting: "wait",
       done: "done",
       idle: "idle",
     }
@@ -247,7 +262,7 @@ function Agent(props: { tracker: Tracker; session: SessionInfo }) {
   const phase = createMemo(() => props.tracker.breathing() % 4)
   const indicator = createMemo(() => {
     const label = state().label
-    if (label === "thinking" || label === "tool") return [".", "o", "O", "o"][phase()]
+    if (label === "thinking" || label === "tool" || label === "waiting") return [".", "o", "O", "o"][phase()]
     return "-"
   })
 
